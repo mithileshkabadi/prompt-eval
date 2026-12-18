@@ -1,0 +1,7 @@
+# Subset of InsightBot's requirements.txt needed by targets/insightbot_adapter.py.
+# pandas and psycopg2 are imported by load_domain() even though no database is used.
+# Do not install InsightBot's full requirements (chromadb, langgraph, prefect).
+requests>=2,<3
+python-dotenv
+pandas==3.0.2
+psycopg2-binary==2.9.12

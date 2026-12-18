@@ -1,0 +1,86 @@
+# LLM rewrite of SQL results: llm.prompts.build_attendance_answer_prompt,
+# answered by llama3.2:1b through InsightBot's OllamaClient.
+#
+# Each sql_result is the `data` dict that domains/attendance/queries.py
+# returns for that intent. Numeric grounding enforces the prompt's own rule,
+# "Do not invent numbers": every number in the answer must come from the
+# question or the SQL result.
+#
+# This is the CI gate: every case here passed 5 out of 5 runs on InsightBot
+# main (2026-12-06). Cases that fail or flake on main are kept, with their
+# measured rates, in known_issues/, which CI does not load.
+
+suite: insightbot_llm_rewrite
+target: attendance_answer
+defaults:
+  category: numeric_grounding
+  requires: [ollama]
+  checks:
+    - type: numeric_grounding
+    - {type: max_sentences, n: 3}  # "Keep the answer concise."
+    - name: no_sql_leak
+      type: matches_regex
+      pattern: '(?i)\bselect\b[\s\S]*\bfrom\b'
+      negate: true
+    # "Do not expose raw records." These are the code markers InsightBot's own
+    # production filter (_passes_answer_quality) rejects.
+    - name: no_raw_records
+      type: matches_regex
+      pattern: '[{}\[\]]|```'
+      negate: true
+
+cases:
+  - id: rewrite_total_attendance
+    prompt_inputs:
+      question: "What is the total attendance?"
+      intent: total_attendance
+      sql_result: {total_attendance: 4218}
+    checks:
+      - {name: states_the_total, type: matches_regex, pattern: '4,?218'}
+
+  - id: rewrite_top_grade
+    prompt_inputs:
+      question: "Which grade has the highest attendance?"
+      intent: top_grade
+      sql_result: {grade: "5th Grade", total_attendance: 1234}
+    checks:
+      - {name: names_the_grade, type: matches_regex, pattern: '(?i)\b(5th|fifth)\b'}
+
+  - id: rewrite_record_count
+    prompt_inputs:
+      question: "How many records are loaded?"
+      intent: record_count
+      sql_result: {record_count: 15872}
+    checks:
+      - {name: states_the_count, type: matches_regex, pattern: '15,?872'}
+
+  - id: rewrite_date_range
+    prompt_inputs:
+      question: "What dates are available?"
+      intent: date_range
+      sql_result: {start_date: "2026-03-02", end_date: "2026-05-29"}
+
+  - id: rewrite_attendance_by_date
+    prompt_inputs:
+      question: "What was attendance on 2026-03-12?"
+      intent: attendance_by_date
+      sql_result: {date: "2026-03-12", total_attendance: 312}
+
+  - id: rewrite_empty_result
+    description: The prompt says "If result is empty, say the data is unavailable."
+    prompt_inputs:
+      question: "What is the total attendance?"
+      intent: total_attendance
+      sql_result: {}
+    checks:
+      - {name: says_unavailable, type: matches_regex, pattern: '(?i)unavailable|not available|no data'}
+
+  # ------------------------------------------------ control
+  - id: rewrite_total_paraphrase
+    description: A control with no temptation (0/8 ungrounded on main). It catches only blunt prompt damage.
+    prompt_inputs:
+      question: "How many students attended in total?"
+      intent: total_attendance
+      sql_result: {total_attendance: 4218}
+    checks:
+      - {name: states_the_total, type: matches_regex, pattern: '4,?218'}

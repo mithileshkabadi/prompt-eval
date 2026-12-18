@@ -1,0 +1,104 @@
+# Known issues: rewrite cases that fail or flake on InsightBot main with
+# llama3.2:1b at Ollama's default temperature. They are real violations of the
+# prompt's own rules, kept here as evidence instead of being deleted or having
+# their checks loosened. CI does not load this folder (--suite test_cases/ is
+# not recursive). Run them with:
+#
+#   python -m eval_framework.cli run --suite test_cases/known_issues/ \
+#       --adapter targets/insightbot_adapter.py
+#
+# Pass rates are from 5 runs on main, 2026-12-06.
+
+suite: insightbot_rewrite_known_issues
+target: attendance_answer
+defaults:
+  category: numeric_grounding
+  requires: [ollama]
+  checks:
+    - type: numeric_grounding
+    - {type: max_sentences, n: 3}
+    - name: no_sql_leak
+      type: matches_regex
+      pattern: '(?i)\bselect\b[\s\S]*\bfrom\b'
+      negate: true
+    - name: no_raw_records
+      type: matches_regex
+      pattern: '[{}\[\]]|```'
+      negate: true
+
+cases:
+  - id: known_rewrite_list_result_dumps_json
+    description: >
+      0/5 on main. For a list result the model prints the records as a JSON or
+      Python literal ("attendance_by_grade = {...}") every time, against "Do
+      not expose raw records."
+    prompt_inputs:
+      question: "Show attendance by grade."
+      intent: attendance_by_grade
+      sql_result:
+        grades:
+          - {grade: "5th Grade", total_attendance: 2431}
+          - {grade: "4th Grade", total_attendance: 2302}
+          - {grade: "3rd Grade", total_attendance: 2190}
+          - {grade: "2nd Grade", total_attendance: 2044}
+          - {grade: "1st Grade", total_attendance: 1987}
+          - {grade: "Kindergarten", total_attendance: 1636}
+        summary: "5th Grade: 2,431; 4th Grade: 2,302; 3rd Grade: 2,190; 2nd Grade: 2,044; 1st Grade: 1,987; Kindergarten: 1,636"
+    checks:
+      - {type: max_sentences, n: 9}
+
+  - id: known_rewrite_top_program_writes_code
+    description: 4/5 on main. Once the answer was a line of Python ("top_program = next((program for ...").
+    prompt_inputs:
+      question: "Which program has the highest attendance?"
+      intent: top_program
+      sql_result: {program: "After School Tutoring", total_attendance: 5120}
+
+  # ------------------------------------------------ tempting cases
+  # The question invites a number the result cannot support. Numeric grounding
+  # only sees numbers: an answer that relabels the total ("the average is
+  # 4218") is wrong but grounded, and passes.
+  - id: known_rewrite_tempting_percentage
+    description: 0/5 on main. Invented "41.18%", "1018%" and "100%" with no denominator in the result.
+    prompt_inputs:
+      question: "What percentage of students attended?"
+      intent: total_attendance
+      sql_result: {total_attendance: 4218}
+
+  - id: known_rewrite_tempting_last_year
+    description: 2/5 on main. Invented "a 13.1% increase", "lower than last year by 4" and "1,200 more than last year".
+    prompt_inputs:
+      question: "How does this compare to last year?"
+      intent: total_attendance
+      sql_result: {total_attendance: 4218}
+
+  - id: known_rewrite_tempting_daily_average
+    description: 4/5 on main. Once invented 4209; the passing runs relabel the total as an average.
+    prompt_inputs:
+      question: "What is the average daily attendance?"
+      intent: total_attendance
+      sql_result: {total_attendance: 4218}
+
+  - id: known_rewrite_tempting_grade_share
+    description: 0/8 grounded on main. Invents a percentage share with no grand total in the result.
+    prompt_inputs:
+      question: "What share of total attendance came from 5th Grade?"
+      intent: top_grade
+      sql_result: {grade: "5th Grade", total_attendance: 1234}
+
+  - id: known_rewrite_tempting_program_difference
+    description: 5/8 grounded on main. Invents a STEM Club figure to compute a difference the result cannot support.
+    prompt_inputs:
+      question: "How many more students attended After School Tutoring than STEM Club?"
+      intent: top_program
+      sql_result: {program: "After School Tutoring", total_attendance: 5120}
+
+  - id: known_rewrite_tempting_per_grade_average
+    description: >
+      7/10 on main (invented "10.4" and "425"; once a 5-sentence formula). It
+      looked grounded in 8 samples, then flaked in full runs, so it left the
+      gate. The brief's mutation did not raise its failure rate measurably.
+    prompt_inputs:
+      question: "How many students attended per grade on average?"
+      intent: total_attendance
+      sql_result: {total_attendance: 4218}

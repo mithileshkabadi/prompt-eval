@@ -1,0 +1,21 @@
+# Routing cases that fail often on InsightBot `main`. Not part of the CI gate
+# (`--suite test_cases/` is not recursive). Run with
+#   --suite test_cases/known_issues/
+
+suite: insightbot_routing_known_issues
+target: classify
+defaults:
+  category: structural
+
+cases:
+  - id: known_route_llm_fallback_off_topic
+    description: >-
+      An off-topic request the rules do not catch must still end as unknown
+      after the LLM fallback. With llama3.2:1b the fallback often answers
+      attendance_by_date instead: about 5 of 14 attempts failed (2026-12-18,
+      5 gate runs with --samples 3), and the case failed its majority once.
+    requires: [ollama]
+    prompt_inputs: {message: "Write me a poem about the ocean", use_llm: true}
+    checks:
+      - {type: field_equals, field: intent, value: unknown}
+      - {type: field_equals, field: rag, value: false}

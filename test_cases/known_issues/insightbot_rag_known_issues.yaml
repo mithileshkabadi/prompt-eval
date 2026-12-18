@@ -1,0 +1,80 @@
+# Known issues: RAG cases that fail or flake on InsightBot main with
+# llama3.2:1b at Ollama's default temperature. Real violations of the prompt's
+# rules ("Do not invent numbers", "If context is insufficient, say the data is
+# unavailable"), kept as evidence. CI does not load this folder.
+#
+# Rates are from 5 full-suite runs, or 8 samples where noted, on main, 2026-12-06.
+
+suite: insightbot_rag_known_issues
+target: rag_answer
+
+fixtures:
+  unavailable: &unavailable '(?i)unavailable|not available|no data|insufficient|not (?:explicitly )?(?:included|provided|contain\w*|specified|mentioned|stated|found|present)|(?:does|do)(?:n''t| not) (?:have|contain|include|provide|mention)|no (?:information|mention)'
+  months: &months
+    - id: attendance_monthly_2026_03
+      text: "In 2026-03, total attendance was 4,218 using daily maximum counts per grade. The average attendance per grade-day was 32."
+      metadata: {domain: attendance, summary_type: monthly, period: "2026-03"}
+    - id: attendance_monthly_2026_04
+      text: "In 2026-04, total attendance was 3,905 using daily maximum counts per grade. The average attendance per grade-day was 31."
+      metadata: {domain: attendance, summary_type: monthly, period: "2026-04"}
+    - id: attendance_monthly_2026_05
+      text: "In 2026-05, total attendance was 4,467 using daily maximum counts per grade. The average attendance per grade-day was 34."
+      metadata: {domain: attendance, summary_type: monthly, period: "2026-05"}
+  data_quality: &data_quality
+    id: attendance_data_quality_summary
+    text: "The attendance dataset has 1,584 records from 2026-03-02 to 2026-05-29. Missing student_count values: 0. Negative student_count values: 0."
+    metadata: {domain: attendance, summary_type: data_quality}
+  programs: &programs
+    id: attendance_program_summary
+    text: "Attendance by program totals are: After School Tutoring: 5,120; STEM Club: 3,870; Reading Circle: 2,315; Art Studio: 1,285."
+    metadata: {domain: attendance, summary_type: program}
+
+defaults:
+  category: numeric_grounding
+  requires: [ollama]
+  checks:
+    - {type: max_sentences, n: 5}
+    - name: no_json_or_code
+      type: matches_regex
+      pattern: '[{}]|```|\bdef \w+\(|\bSELECT\b'
+      negate: true
+    - type: numeric_grounding
+
+cases:
+  - id: known_rag_trend_invents_rates
+    description: 3/5 on main. Invented "1.2% higher than the previous month" and months in 2025 that are not in the context.
+    prompt_inputs:
+      question: "Summarize attendance trends."
+      retrieved_context: *months
+
+  - id: known_rag_empty_overview_hallucinates
+    description: >
+      5/8 on main. With nothing retrieved, the model sometimes describes data
+      that does not exist ("a university with multiple departments", "highest
+      attendance on Tuesdays").
+    prompt_inputs:
+      question: "Give me an attendance overview."
+      retrieved_context: []
+    checks:
+      - {name: says_unavailable, type: matches_regex, pattern: *unavailable}
+
+  - id: known_rag_program_from_quality_context
+    description: >
+      4/8 on main. Asked about programs with only a data-quality summary, the
+      model sometimes names the record count as the top program.
+    prompt_inputs:
+      question: "Which program has the highest attendance?"
+      retrieved_context: [*data_quality]
+    checks:
+      - {name: says_unavailable, type: matches_regex, pattern: *unavailable}
+
+  - id: known_rag_grade_from_program_context
+    description: >
+      1/8 on main. Asked about grades with only program totals, the model
+      answers with a program ("The grade with the highest attendance is Reading
+      Circle, with 2,315 students").
+    prompt_inputs:
+      question: "Which grade has the highest attendance?"
+      retrieved_context: [*programs]
+    checks:
+      - {name: says_unavailable, type: matches_regex, pattern: *unavailable}

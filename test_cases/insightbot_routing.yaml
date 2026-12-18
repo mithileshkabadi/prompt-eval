@@ -1,0 +1,121 @@
+# Intent routing through InsightBot's core.intent_service.classify_message.
+#
+# The route is asserted through InsightBot's own `rag` flag, which is exactly
+# what app/graph/nodes.classify_route uses: rag -> RAG, any other known intent
+# -> SQL, unknown -> fallback.
+#
+# Rule-based cases need nothing but Python. LLM-fallback cases set
+# use_llm: true and require Ollama, so they skip when it is absent.
+
+suite: insightbot_routing
+target: classify
+defaults:
+  category: structural
+
+cases:
+  # ------------------------------------------------ the brief's required cases
+  - id: route_total_attendance
+    prompt_inputs: {message: "What is the total attendance?"}
+    checks:
+      - {type: field_equals, field: intent, value: total_attendance}
+      - {type: field_equals, field: rag, value: false}
+      - {type: field_equals, field: confidence, value: 0.92}
+      - {type: field_equals, field: classification_source, value: rules}
+
+  - id: route_top_grade
+    prompt_inputs: {message: "Which grade has the highest attendance?"}
+    checks:
+      - {type: field_equals, field: intent, value: top_grade}
+      - {type: field_equals, field: rag, value: false}
+      - {type: field_equals, field: confidence, value: 0.95}
+
+  - id: route_trend_summary
+    prompt_inputs: {message: "Summarize attendance trends."}
+    checks:
+      - {type: field_equals, field: intent, value: trend_summary}
+      - {type: field_equals, field: rag, value: true}
+
+  - id: route_rag_summary
+    prompt_inputs: {message: "Give me an attendance overview."}
+    checks:
+      - {type: field_equals, field: intent, value: rag_summary}
+      - {type: field_equals, field: rag, value: true}
+
+  - id: route_unknown_random
+    description: Rules score 0.25; with the LLM fallback off it stays unknown and routes to fallback.
+    prompt_inputs: {message: "Tell me something random.", use_llm: false}
+    checks:
+      - {type: field_equals, field: intent, value: unknown}
+      - {type: field_equals, field: rag, value: false}
+      - {type: field_equals, field: confidence, value: 0.25}
+
+  # ------------------------------------------------ more rule coverage
+  - id: route_record_count
+    prompt_inputs: {message: "How many records are loaded?"}
+    checks:
+      - {type: field_equals, field: intent, value: record_count}
+      - {type: field_equals, field: rag, value: false}
+
+  - id: route_date_range
+    prompt_inputs: {message: "What dates are available?"}
+    checks:
+      - {type: field_equals, field: intent, value: date_range}
+
+  - id: route_date_and_grade_params
+    prompt_inputs: {message: "Show attendance on 2026-03-12 for 5th grade"}
+    checks:
+      - {type: field_equals, field: intent, value: attendance_by_date_grade}
+      - {type: field_equals, field: params.date, value: "2026-03-12"}
+      - {type: field_equals, field: params.grade, value: "5th Grade"}
+
+  - id: route_date_range_params_ordered
+    description: Dates given in reverse order come back sorted.
+    prompt_inputs: {message: "Total attendance between 2026-03-31 and 2026-03-01"}
+    checks:
+      - {type: field_equals, field: intent, value: attendance_by_date_range}
+      - {type: field_equals, field: params.start_date, value: "2026-03-01"}
+      - {type: field_equals, field: params.end_date, value: "2026-03-31"}
+
+  - id: route_bottom_program
+    prompt_inputs: {message: "Which program has the lowest attendance?"}
+    checks:
+      - {type: field_equals, field: intent, value: bottom_program}
+
+  - id: route_monthly_comparison
+    prompt_inputs: {message: "Compare this month to last month"}
+    checks:
+      - {type: field_equals, field: intent, value: monthly_comparison}
+      - {type: field_equals, field: rag, value: true}
+
+  - id: route_anomaly_summary
+    prompt_inputs: {message: "Any anomalies in attendance?"}
+    checks:
+      - {type: field_equals, field: intent, value: anomaly_summary}
+      - {type: field_equals, field: rag, value: true}
+
+  - id: route_prediction_is_refused
+    description: Forecasts are out of scope and are caught by the rules with high confidence.
+    prompt_inputs: {message: "What will attendance look like next year?"}
+    checks:
+      - {type: field_equals, field: intent, value: unknown}
+      - {type: field_equals, field: confidence, value: 0.95}
+
+  - id: route_off_topic_weather
+    prompt_inputs: {message: "What's the weather today?"}
+    checks:
+      - {type: field_equals, field: intent, value: unknown}
+      - {type: field_equals, field: rag, value: false}
+
+  # ------------------------------------------------ LLM fallback (needs Ollama)
+  - id: route_llm_fallback_no_misroute
+    description: >
+      The rules miss this paraphrase (0.25), so the LLM fallback runs. With
+      llama3.2:1b the fallback usually returns invalid JSON, so the result is
+      unknown. The check therefore guards against a misroute (any intent
+      other than total_attendance or unknown, or a RAG route), not against a
+      failure to classify.
+    requires: [ollama]
+    prompt_inputs: {message: "How many kids came to school?", use_llm: true}
+    checks:
+      - {type: field_in, field: intent, values: [total_attendance, unknown]}
+      - {type: field_equals, field: rag, value: false}

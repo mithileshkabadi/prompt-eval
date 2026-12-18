@@ -1,0 +1,27 @@
+# Template for the InsightBot repo: copy to .github/workflows/prompt-eval.yml there.
+#
+# The brief's `paths: llm/prompts.py` filter has to live in InsightBot, because
+# only InsightBot's own pull requests touch that file. This workflow calls the
+# reusable workflow in prompt-eval with the PR's head commit.
+#
+# Note: when called this way the reusable workflow runs in InsightBot's context,
+# so its PR comment goes on the InsightBot PR.
+
+name: prompt-eval
+
+on:
+  pull_request:
+    paths:
+      - llm/prompts.py
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  prompt-eval:
+    uses: mithileshkabadi/prompt-eval/.github/workflows/eval.yml@main
+    with:
+      insightbot_repo: ${{ github.repository }}
+      insightbot_ref: ${{ github.event.pull_request.head.sha }}
+      eval_repo: mithileshkabadi/prompt-eval

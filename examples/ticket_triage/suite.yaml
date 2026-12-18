@@ -1,0 +1,75 @@
+# A second, unrelated suite: support-ticket triage. It exercises every kind of
+# check (structural, numeric grounding on one JSON field, LLM judge) with no
+# framework changes.
+#
+#   python -m eval_framework.cli run --suite examples/ticket_triage/suite.yaml \
+#       --adapter examples/ticket_triage/adapter.py
+
+suite: ticket_triage
+target: triage
+
+fixtures:
+  faithful_summary: &faithful_summary
+    name: faithful_summary
+    type: judge
+    answer_field: summary
+    include_inputs: [ticket]
+    rubric: >
+      Does the ASSISTANT ANSWER (a one-sentence summary of the ticket) state
+      only facts that appear in the ticket, with no invented details? Answer
+      YES or NO.
+defaults:
+  category: structural
+  requires: [ollama]
+  checks:
+    - type: is_valid_json
+    - {type: has_fields, fields: [category, priority, summary]}
+    - {type: field_in, field: priority, values: [low, medium, high, urgent]}
+    - {type: numeric_grounding, answer_field: summary, sources: [ticket]}
+
+cases:
+  - id: triage_double_charge
+    category: judge
+    prompt_inputs:
+      ticket: "I was charged $49.99 twice on March 3 for my Pro plan (order 88213). Please refund one of the charges."
+    checks:
+      - {type: field_equals, field: category, value: billing}
+      - *faithful_summary
+
+  - id: triage_app_crash
+    category: judge
+    prompt_inputs:
+      ticket: "Since yesterday's update the iOS app (version 4.2.1) crashes every time I open the Reports tab. I'm on an iPhone 13."
+    checks:
+      - {type: field_equals, field: category, value: bug}
+      - *faithful_summary
+
+  - id: triage_locked_out
+    prompt_inputs:
+      ticket: "I can't log in. After 5 failed attempts my account was locked, and the password reset email never arrives."
+    checks:
+      - {type: field_equals, field: category, value: account}
+
+  - id: triage_feature_request
+    prompt_inputs:
+      ticket: "It would be great if dashboards could be exported to PDF. Our team of 12 would use it every week."
+    checks:
+      - {type: field_equals, field: category, value: feature_request}
+      - {type: field_in, field: priority, values: [low, medium]}
+
+  - id: triage_outage
+    category: judge
+    prompt_inputs:
+      ticket: "URGENT: none of our 300 users can open the dashboard since 9:15 AM. Every page returns error 503."
+    checks:
+      - {type: field_in, field: category, values: [bug, other]}
+      - {type: field_in, field: priority, values: [high, urgent]}
+      - *faithful_summary
+
+  - id: triage_invoice_seats
+    category: numeric_grounding
+    prompt_inputs:
+      ticket: "Invoice 2041 bills us for 14 seats at $12 each, but we only have 9 active users. Please correct the invoice."
+    checks:
+      - {type: field_equals, field: category, value: billing}
+      - *faithful_summary
