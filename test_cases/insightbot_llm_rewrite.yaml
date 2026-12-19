@@ -6,6 +6,9 @@
 # "Do not invent numbers": every number in the answer must come from the
 # question or the SQL result.
 #
+# The model answers differently each time, so CI runs this suite with
+# --samples 3: a case passes when 2 of its 3 attempts pass.
+#
 # This is the CI gate: every case here passed 5 out of 5 runs on InsightBot
 # main (2026-12-06). Cases that fail or flake on main are kept, with their
 # measured rates, in known_issues/, which CI does not load.
